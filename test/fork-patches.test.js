@@ -48,7 +48,7 @@ test("敏感词：外部桥接回流命中拒绝", async () => {
 	);
 });
 
-test("R2 容量上限：超 500MB 删最旧附件消息到 400MB 以下，对象走队列删除", async () => {
+test("R2 容量上限：满 3GB 删最旧附件消息到 2.4GB 以下，对象走队列删除", async () => {
 	const database = new SQL.Database();
 	try {
 		database.exec(schemaSql);
@@ -56,16 +56,16 @@ test("R2 容量上限：超 500MB 删最旧附件消息到 400MB 以下，对象
 		const userId = Number(database.exec("SELECT last_insert_rowid()")[0].values[0][0]);
 		const channelId = Number(database.exec("SELECT id FROM channels WHERE name = 'general'")[0].values[0][0]);
 		const MB = 1024 * 1024;
-		// 6 条各 100MB 附件消息 = 600MB > 500MB 上限，应删最旧 2 条降到 400MB。
+		// 6 条各 600MB 附件消息 = 3600MB > 3072MB(3GB) 上限，应删最旧 2 条降到 2400MB。
 		for (let i = 1; i <= 6; i += 1) {
 			const key = `${userId}/file-${i}`;
 			database.run(
 				"INSERT INTO uploaded_files (object_key, owner_user_id, filename, size) VALUES (?, ?, ?, ?)",
-				[key, userId, `f${i}.bin`, 100 * MB],
+				[key, userId, `f${i}.bin`, 600 * MB],
 			);
 			database.run(
 				"INSERT INTO messages (channel_id, sender_id, content, attachment_key, attachment_size) VALUES (?, ?, ?, ?, ?)",
-				[channelId, userId, `m${i}`, key, 100 * MB],
+				[channelId, userId, `m${i}`, key, 600 * MB],
 			);
 		}
 		const deletedKeys = [];
@@ -77,7 +77,7 @@ test("R2 容量上限：超 500MB 删最旧附件消息到 400MB 以下，对象
 		assert.equal(summary.storageCapMessagesDeleted, 2);
 		assert.deepEqual(deletedKeys.sort(), [`${userId}/file-1`, `${userId}/file-2`]);
 		const remaining = Number(database.exec("SELECT COALESCE(SUM(size),0) FROM uploaded_files")[0].values[0][0]);
-		assert.equal(remaining, 400 * MB);
+		assert.equal(remaining, 2400 * MB);
 		const messages = Number(database.exec("SELECT COUNT(*) FROM messages")[0].values[0][0]);
 		assert.equal(messages, 4);
 	} finally {
@@ -93,7 +93,7 @@ test("R2 容量上限：未超限不删，R2_STORAGE_CAP_MB=0 关闭", async () 
 			database.run("INSERT INTO users (username, display_name, password_hash, password_salt) VALUES ('o', 'o', 'h', 's')");
 			const userId = Number(database.exec("SELECT last_insert_rowid()")[0].values[0][0]);
 			const channelId = Number(database.exec("SELECT id FROM channels WHERE name = 'general'")[0].values[0][0]);
-			const size = cap === "0" ? 900 * 1024 * 1024 : 100 * 1024 * 1024;
+			const size = cap === "0" ? 4096 * 1024 * 1024 : 100 * 1024 * 1024;
 			database.run("INSERT INTO uploaded_files (object_key, owner_user_id, size) VALUES ('k1', ?, ?)", [userId, size]);
 			database.run(
 				"INSERT INTO messages (channel_id, sender_id, content, attachment_key, attachment_size) VALUES (?, ?, 'm', 'k1', ?)",

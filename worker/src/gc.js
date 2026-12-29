@@ -8,7 +8,7 @@ const DEFAULT_BATCH_SIZE = 90;
 const DEFAULT_MAX_BATCHES_PER_RUN = 20;
 const DEFAULT_R2_DELETE_MAX_RETRY = 8;
 const DEFAULT_ORPHAN_UPLOAD_RETENTION_DAYS = 1;
-const DEFAULT_STORAGE_CAP_MB = 500; // fork 补丁：R2 用量上限，超限删最旧附件消息到 80%
+const DEFAULT_STORAGE_CAP_MB = 3072; // fork 补丁：R2 满 3GB 定时清理，超限删最旧附件消息到 80%（约 2.4GB）
 const DEFAULT_INTERNAL_OPERATION_BUDGET = 900;
 const DEFAULT_D1_STATEMENT_BUDGET = 1200;
 const DEFAULT_R2_OPERATION_BUDGET = 300;
@@ -75,7 +75,7 @@ function getGcConfig(env) {
 			env.ORPHAN_UPLOAD_RETENTION_DAYS,
 			DEFAULT_ORPHAN_UPLOAD_RETENTION_DAYS,
 		),
-		// R2_STORAGE_CAP_MB=0 可关闭容量清理；非法值回退默认 500。
+		// R2_STORAGE_CAP_MB=0 可关闭容量清理；非法值回退默认 3072（3GB）。
 		storageCapBytes:
 			String(env.R2_STORAGE_CAP_MB ?? "").trim() === "0"
 				? 0
