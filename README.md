@@ -385,3 +385,7 @@ EdgeChat 是一个自部署的开源项目。项目维护者仅提供软件本�
 实例的部署者和使用者应自行对其部署方式、使用行为及其中产生的内容和数据负责。
 
 项目维护者不对任何独立部署实例的使用或滥用承担责任。
+
+---
+
+Fork modifications built with Muse (Meta AI). Original project by aozorae.
