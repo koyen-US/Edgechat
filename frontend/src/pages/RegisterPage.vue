@@ -44,6 +44,7 @@ useCursor([
 ], invite);
 
 async function loadInvite() {
+  if (!token.value) { invite.value = {}; return; }
   validating.value = true;
   error.value = '';
   try {
@@ -69,11 +70,9 @@ async function submit() {
   error.value = '';
   try {
     // 确认密码只用于本地一致性校验，不能作为注册字段发送给后端。
-    await api.registerWithInvite(token.value, {
-      username: form.username,
-      displayName: form.displayName,
-      password: form.password
-    });
+    const payload = { username: form.username, displayName: form.displayName, password: form.password };
+    if (token.value) await api.registerWithInvite(token.value, payload);
+    else await api.register(payload);
     router.push({ name: 'login', query: { registered: '1' } });
   } catch (currentError) {
     error.value = currentError.message;

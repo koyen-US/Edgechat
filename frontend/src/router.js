@@ -15,6 +15,12 @@ const router = createRouter({
       meta: { public: true, transition: 'page' }
     },
     {
+      path: '/register',
+      name: 'register-open',
+      component: () => import('./pages/RegisterPage.vue'),
+      meta: { public: true, transition: 'page' }
+    },
+    {
       path: '/register/:token',
       name: 'register',
       component: () => import('./pages/RegisterPage.vue'),

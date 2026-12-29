@@ -415,6 +415,13 @@ export default {
   getRegisterInvite(token) {
     return request(`/register-links/${encodeURIComponent(token)}`);
   },
+  register(payload) {
+    return request('/auth/register', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: payload
+    });
+  },
   registerWithInvite(token, payload) {
     return request(`/register-links/${encodeURIComponent(token)}/register`, {
       method: 'POST',

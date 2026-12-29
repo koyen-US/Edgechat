@@ -125,6 +125,7 @@ async function submit(event) {
         </button>
 
         <p v-if="error" class="error-text">{{ error }}</p>
+        <p v-if="!isCapacitorAndroid" class="register-hint">没有账号？<router-link to="/register">注册</router-link></p>
       </form>
     </div>
   </div>
@@ -207,6 +208,8 @@ async function submit(event) {
   margin: 0 0 20px;
   text-align: center;
 }
+.register-hint { font-size: 13px; color: var(--auth-muted, #6b8aab); text-align: center; margin: 4px 0 0; }
+.register-hint a { color: var(--auth-brand, #5b8dbf); font-weight: 700; }
 
 .login-form {
   width: 100%;

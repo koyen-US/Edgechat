@@ -13,6 +13,7 @@ import { listVisibleChannels } from './data/channels.js';
 import { listUserDms } from './data/dm-queries.js';
 import { ensureGeneralChannelMembership } from './data/general-channel.js';
 import {
+  createUser,
   createUserWithRegistrationInvite,
   getAvailableRegistrationInvite
 } from './data/registration-invites.js';
@@ -160,6 +161,22 @@ app.post('/api/register-links/:token/register', async (c) => {
 
   await ensureGeneralChannelMembership(c.env.DB, userId);
 
+  return c.json({ ok: true });
+});
+
+// 开放注册（fork 补丁）：无需邀请码，用户名+密码直接注册；邀请链接注册保留兼容。
+app.post('/api/auth/register', async (c) => {
+  const payload = await parseJsonRequest(c.req.raw);
+  if (Object.keys(payload).some((key) => !['username', 'displayName', 'password'].includes(key))) return errorResponse('请求包含不允许修改的字段');
+  const username = String(payload.username || '').trim();
+  const password = String(payload.password || '');
+  const displayName = String(payload.displayName || username).trim();
+  if (!username || !password) return errorResponse('用户名和密码不能为空');
+  if (!isValidNewUsername(username)) return errorResponse(USERNAME_RULE_ERROR);
+  if (isConfiguredAdminUsername(c.env, username)) return errorResponse('该用户名不可用于注册');
+  const hashed = await hashPassword(password);
+  const userId = await createUser(c.env.DB, { username, displayName, passwordHash: hashed.hash, passwordSalt: hashed.salt });
+  await ensureGeneralChannelMembership(c.env.DB, userId);
   return c.json({ ok: true });
 });
 

@@ -105,6 +105,18 @@ export async function getAvailableRegistrationInvite(db, token) {
   };
 }
 
+export async function createUser(db, user) {
+  try {
+    const result = await db.prepare(
+      `INSERT INTO users (username, display_name, password_hash, password_salt) VALUES (?, ?, ?, ?)`
+    ).bind(user.username, user.displayName, user.passwordHash, user.passwordSalt).run();
+    return Number(result.meta.last_row_id);
+  } catch (error) {
+    if (String(error?.message || error).includes('UNIQUE')) throw new ApiError('用户名已存在');
+    throw error;
+  }
+}
+
 export async function createUserWithRegistrationInvite(db, user) {
   try {
     const [userResult] = await db.batch([
