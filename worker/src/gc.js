@@ -8,6 +8,7 @@ const DEFAULT_BATCH_SIZE = 90;
 const DEFAULT_MAX_BATCHES_PER_RUN = 20;
 const DEFAULT_R2_DELETE_MAX_RETRY = 8;
 const DEFAULT_ORPHAN_UPLOAD_RETENTION_DAYS = 1;
+const DEFAULT_STORAGE_CAP_MB = 500; // fork 补丁：R2 用量上限，超限删最旧附件消息到 80%
 const DEFAULT_INTERNAL_OPERATION_BUDGET = 900;
 const DEFAULT_D1_STATEMENT_BUDGET = 1200;
 const DEFAULT_R2_OPERATION_BUDGET = 300;
@@ -74,6 +75,13 @@ function getGcConfig(env) {
 			env.ORPHAN_UPLOAD_RETENTION_DAYS,
 			DEFAULT_ORPHAN_UPLOAD_RETENTION_DAYS,
 		),
+		// R2_STORAGE_CAP_MB=0 可关闭容量清理；非法值回退默认 500。
+		storageCapBytes:
+			String(env.R2_STORAGE_CAP_MB ?? "").trim() === "0"
+				? 0
+				: toPositiveInteger(env.R2_STORAGE_CAP_MB, DEFAULT_STORAGE_CAP_MB) *
+					1024 *
+					1024,
 		internalOperationBudget: toPositiveInteger(
 			env.GC_INTERNAL_OPERATION_BUDGET,
 			DEFAULT_INTERNAL_OPERATION_BUDGET,
@@ -168,6 +176,9 @@ function createSummary() {
 		r2SkippedReferenced: 0,
 		orphanUploadsQueued: 0,
 		orphanUploadsDeleted: 0,
+	storageCapBytesBefore: 0,
+	storageCapMessagesDeleted: 0,
+	storageCapQueued: 0,
 		budget: null,
 	};
 }
@@ -480,6 +491,69 @@ async function runExpiredMessagesStep(env, config, summary, budget) {
 	return { progress: deletedCount > 0, more: deletedCount >= config.batchSize };
 }
 
+
+// fork 补丁：R2 容量上限清理。用 D1 uploaded_files.size 求和估算用量（不打 R2 list），
+// 超过上限时从最旧的带附件消息开始删，附件键走现有 pending_r2_delete 队列，
+// 由同轮 retry 步真正删对象并移除 uploaded_files 行；目标降到上限的 80%。
+// 头像/站点图标等非消息附件不删（引用保护仍在 retry 步生效），用量因此可能降不到目标，
+// 批次与预算上限保证单轮有界，下一轮每日 GC 继续。
+async function runStorageCapStep(env, config, summary, budget) {
+	if (!config.storageCapBytes) return { progress: false, more: false };
+	if (!budget.spend({ d1ApiCalls: 1, d1Statements: 1 })) {
+		return { progress: false, more: true };
+	}
+	const { results: totalRows } = await env.DB.prepare(
+		"SELECT COALESCE(SUM(size), 0) AS total FROM uploaded_files",
+	).all();
+	const total = Number(totalRows[0]?.total || 0);
+	if (!summary.storageCapBytesBefore) summary.storageCapBytesBefore = total;
+	const target = Math.floor(config.storageCapBytes * 0.8);
+	if (total <= config.storageCapBytes) return { progress: false, more: false };
+	if (!budget.spend({ d1ApiCalls: 1, d1Statements: 1 })) {
+		return { progress: false, more: true };
+	}
+	const { results } = await env.DB.prepare(
+		`SELECT messages.id AS id,
+		        COALESCE(uploaded_files.size, messages.attachment_size, 0) AS bytes
+		 FROM messages
+		 LEFT JOIN uploaded_files
+		   ON uploaded_files.object_key = messages.attachment_key
+		 WHERE messages.attachment_key IS NOT NULL AND messages.attachment_key != ''
+		 ORDER BY messages.id ASC
+		 LIMIT ?`,
+	)
+		.bind(config.batchSize)
+		.all();
+	if (!results.length) return { progress: false, more: false };
+	// 只删够降到目标的前缀，至少一条，避免整批误删。
+	let projected = total;
+	const ids = [];
+	for (const row of results) {
+		if (ids.length && projected <= target) break;
+		ids.push(Number(row.id));
+		projected -= Math.max(0, Number(row.bytes) || 0);
+	}
+	if (!budget.spend({ d1ApiCalls: 1, d1Statements: 2 })) {
+		return { progress: false, more: true };
+	}
+	const idsSql = placeholders(ids.length);
+	const [queued, deleted] = await env.DB.batch([
+		env.DB.prepare(
+			`INSERT OR IGNORE INTO pending_r2_delete (object_key)
+			 SELECT attachment_key FROM messages
+			 WHERE id IN (${idsSql})
+			   AND attachment_key IS NOT NULL AND attachment_key != ''`,
+		).bind(...ids),
+		env.DB.prepare(`DELETE FROM messages WHERE id IN (${idsSql})`).bind(...ids),
+	]);
+	const queuedCount = resultChanges(queued);
+	const deletedCount = resultChanges(deleted);
+	summary.storageCapQueued += queuedCount;
+	summary.r2DeleteQueued += queuedCount;
+	summary.storageCapMessagesDeleted += deletedCount;
+	return { progress: deletedCount > 0, more: projected > target };
+}
+
 async function runHardDeleteInvitesStep(env, config, summary, budget) {
 	if (!budget.spend({ d1ApiCalls: 1, d1Statements: 1 })) {
 		return { progress: false, more: true };
@@ -617,6 +691,7 @@ export async function runScheduledGc(env) {
 	const steps = [
 		runMobileProtocolCleanupStep,
 		runExpiredMessagesStep,
+		runStorageCapStep,
 		runHardDeleteInvitesStep,
 		runHardDeleteChannelsStep,
 		runHardDeleteUsersStep,

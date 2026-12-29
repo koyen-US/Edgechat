@@ -34,7 +34,7 @@ function apply() {
   root.style.colorScheme = resolved;
   document
     .querySelector('meta[name="theme-color"]')
-    ?.setAttribute('content', resolved === 'dark' ? '#000000' : '#fefdf8');
+    ?.setAttribute('content', resolved === 'dark' ? '#0d1117' : '#ffffff');
 }
 
 export function setAppearancePreference(value: AppearancePreference) {

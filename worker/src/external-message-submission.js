@@ -1,6 +1,16 @@
 import { insertExternalMessage } from "./data/messages.js";
+import { hasSensitiveContent } from "./sensitive-filter.js";
 
 export async function submitExternalMessage(env, { room, payload }) {
+	// 敏感词过滤（fork 补丁）：Telegram/跨实例桥接回流同样拦截，不落库。
+	if (
+		hasSensitiveContent(payload.content) ||
+		hasSensitiveContent(payload.attachment?.name)
+	) {
+		const error = new Error("消息包含敏感词，已被拦截");
+		error.code = "sensitive_content";
+		throw error;
+	}
 	const result = await insertExternalMessage(env, {
 		channelId: room.id,
 		content: payload.content,

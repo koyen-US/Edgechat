@@ -2,6 +2,7 @@ import { getMessageByClientId, insertMessage, insertMessageIdempotent } from "./
 import { resolveMessageMentionUserIds } from "./data/mentions.js";
 import { resolveMessageReply } from "./data/replies.js";
 import { getDirectMessageBlockStatus } from "./data/user-blocks.ts";
+import { hasSensitiveContent } from "./sensitive-filter.js";
 
 export class MessageSubmissionError extends Error {
 	constructor(message, code = "invalid_request", status = 400) {
@@ -52,6 +53,17 @@ export function createMessageSubmission({
 					message: existingMessage, created: false,
 					packet: JSON.stringify({ protocolVersion: 1, type: "message", message: existingMessage }),
 				};
+			}
+			// 敏感词过滤（fork 补丁）：命中直接拒绝，不落库、不广播。
+			if (
+				hasSensitiveContent(payload.content) ||
+				hasSensitiveContent(payload.attachment?.name)
+			) {
+				throw new MessageSubmissionError(
+					"消息包含敏感词，已被拦截",
+					"sensitive_content",
+					403,
+				);
 			}
 			const [mentionUserIds, reply] = await Promise.all([
 				resolveMentions(env.DB, {

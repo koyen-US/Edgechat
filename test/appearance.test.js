@@ -35,9 +35,12 @@ function contrast(a, b) {
   return (values[1] + 0.05) / (values[0] + 0.05);
 }
 
-test('夜间配色：黑底分层，正文与强调色保持至少 4.5:1 对比度', () => {
-  assert.equal(tokens['--bg'], '#000000');
-  assert.equal(tokens['--chat-canvas'], '#000000');
+test('夜间配色：GitHub 深灰蓝底（非纯黑），正文与强调色保持至少 4.5:1 对比度', () => {
+  assert.equal(tokens['--bg'], '#0d1117');
+  assert.equal(tokens['--chat-canvas'], '#0d1117');
+  assert.ok(!css.includes('#000000'), '不使用纯黑');
+  assert.match(css, /--bg: #ffffff/, '浅色白底');
+  assert.match(css, /--chat-line: #d1d9e0/, '浅色灰边框');
   for (const [fg, bg] of [
     ['--text', '--bg'],
     ['--text-soft', '--bg'],
@@ -67,7 +70,7 @@ test('首屏和应用使用相同外观，包括禁用本地存储的浏览器',
   for (const stored of [null, 'invalid', 'auto', 'light', 'dark', undefined]) {
     for (const matches of [false, true]) {
       const root = { dataset: {}, style: {} };
-      const meta = { content: '#fefdf8' };
+      const meta = { content: '#ffffff' };
       runInNewContext(script, {
         document: { documentElement: root, querySelector: () => meta },
         localStorage: { getItem(key) {
@@ -79,7 +82,7 @@ test('首屏和应用使用相同外观，包括禁用本地存储的浏览器',
       const expected = resolveAppearance(normalizeAppearancePreference(stored), matches);
       assert.equal(root.dataset.appearance, expected);
       assert.equal(root.style.colorScheme, expected);
-      assert.equal(meta.content, expected === 'dark' ? '#000000' : '#fefdf8');
+      assert.equal(meta.content, expected === 'dark' ? '#0d1117' : '#ffffff');
     }
   }
 });
